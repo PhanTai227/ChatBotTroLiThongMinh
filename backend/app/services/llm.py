@@ -246,15 +246,167 @@ class OllamaProvider:
         raise LLMUnavailable("Không kết nối được máy chủ AI.") from last_error
 
 
-_provider: OllamaProvider | None = None
+class GeminiProvider:
+    """Cung cấp LLM đám mây qua Google Gemini REST API (Free Tier / Paid)."""
+
+    name = "gemini"
+
+    def __init__(self) -> None:
+        settings = get_settings()
+        self._api_key = settings.gemini_api_key
+        self._base_url = settings.gemini_base_url
+        self._timeout = httpx.Timeout(settings.llm_timeout_seconds, connect=15.0)
+        self._health_timeout = httpx.Timeout(max(settings.health_timeout_seconds, 5.0), connect=4.0)
+        self._temperature = settings.model_temperature
+        self._top_p = settings.model_top_p
+        self._num_predict = settings.model_num_predict
+
+    def _require_key(self) -> str:
+        if not self._api_key:
+            raise LLMUnavailable("Chưa cấu hình GEMINI_API_KEY trong tệp backend/.env.")
+        return self._api_key
+
+    def _build_body(self, messages: list[dict[str, str]], *, num_predict: int | None = None) -> dict:
+        system_parts: list[str] = []
+        contents: list[dict] = []
+        for msg in messages:
+            role = msg.get("role", "user")
+            text = msg.get("content", "")
+            if not text:
+                continue
+            if role == "system":
+                system_parts.append(text)
+            else:
+                gemini_role = "model" if role == "assistant" else "user"
+                contents.append({"role": gemini_role, "parts": [{"text": text}]})
+        if not contents:
+            contents = [{"role": "user", "parts": [{"text": "Xin chào"}]}]
+        max_tokens = num_predict if num_predict is not None else max(self._num_predict, 1024)
+        body: dict = {
+            "contents": contents,
+            "generationConfig": {
+                "temperature": self._temperature,
+                "topP": self._top_p,
+                "maxOutputTokens": max_tokens,
+            },
+        }
+        if system_parts:
+            body["systemInstruction"] = {"parts": [{"text": "\n\n".join(system_parts)}]}
+        return body
+
+    @staticmethod
+    def _extract_text(payload: dict) -> str:
+        candidates = payload.get("candidates") or []
+        if not candidates:
+            return ""
+        parts = candidates[0].get("content", {}).get("parts") or []
+        return "".join(str(part.get("text", "")) for part in parts if isinstance(part, dict))
+
+    @staticmethod
+    def _raise_for_status(status_code: int, model: str) -> None:
+        if status_code == 404:
+            raise LLMModelMissing(f"Gemini không có model {model!r}.")
+        if status_code in (401, 403):
+            raise LLMUnavailable("GEMINI_API_KEY không hợp lệ hoặc bị từ chối quyền truy cập.")
+        if status_code == 429:
+            raise LLMUnavailable("Đã chạm giới hạn lượt gọi miễn phí của Gemini. Hãy chờ vài giây rồi thử lại.")
+        if status_code >= 400:
+            raise LLMUnavailable(f"Gemini API trả về mã lỗi {status_code}.")
+
+    async def generate(
+        self, messages: list[dict[str, str]], model: str, *, num_predict: int | None = None
+    ) -> LLMResult:
+        api_key = self._require_key()
+        url = f"{self._base_url}/models/{model}:generateContent"
+        body = self._build_body(messages, num_predict=num_predict)
+        try:
+            async with httpx.AsyncClient(timeout=self._timeout) as client:
+                response = await client.post(url, params={"key": api_key}, json=body)
+        except httpx.TimeoutException as exc:
+            raise LLMTimeout("Gemini API phản hồi quá lâu.") from exc
+        except httpx.HTTPError as exc:
+            raise LLMUnavailable("Không kết nối được tới Gemini API.") from exc
+        self._raise_for_status(response.status_code, model)
+        try:
+            content = self._extract_text(response.json()).strip()
+        except ValueError as exc:
+            raise LLMUnavailable("Gemini API trả về dữ liệu không hợp lệ.") from exc
+        if not content:
+            raise LLMEmptyResponse("Gemini API trả về nội dung rỗng.")
+        return LLMResult(content=content, model=model)
+
+    async def stream(
+        self, messages: list[dict[str, str]], model: str, *, num_predict: int | None = None
+    ) -> AsyncIterator[str]:
+        api_key = self._require_key()
+        url = f"{self._base_url}/models/{model}:streamGenerateContent"
+        body = self._build_body(messages, num_predict=num_predict)
+        try:
+            async with (
+                httpx.AsyncClient(timeout=self._timeout) as client,
+                client.stream("POST", url, params={"alt": "sse", "key": api_key}, json=body) as response,
+            ):
+                self._raise_for_status(response.status_code, model)
+                emitted = False
+                async for line in response.aiter_lines():
+                    stripped = line.strip()
+                    if not stripped or not stripped.startswith("data:"):
+                        continue
+                    raw_json = stripped[5:].strip()
+                    if not raw_json or raw_json == "[DONE]":
+                        continue
+                    try:
+                        data = json.loads(raw_json)
+                    except ValueError:
+                        continue
+                    chunk = self._extract_text(data)
+                    if chunk:
+                        emitted = True
+                        yield chunk
+                if not emitted:
+                    raise LLMEmptyResponse("Gemini API trả về nội dung rỗng.")
+        except httpx.TimeoutException as exc:
+            raise LLMTimeout("Gemini API phản hồi quá lâu.") from exc
+        except httpx.HTTPError as exc:
+            raise LLMUnavailable("Không kết nối được tới Gemini API.") from exc
+
+    async def list_models(self) -> list[str]:
+        api_key = self._require_key()
+        try:
+            async with httpx.AsyncClient(timeout=self._health_timeout) as client:
+                response = await client.get(f"{self._base_url}/models", params={"key": api_key})
+        except httpx.TimeoutException as exc:
+            raise LLMUnavailable("Gemini API không phản hồi.") from exc
+        except httpx.HTTPError as exc:
+            raise LLMUnavailable("Không kết nối được tới Gemini API.") from exc
+        self._raise_for_status(response.status_code, "")
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise LLMUnavailable("Gemini API trả về dữ liệu không hợp lệ.") from exc
+        names: list[str] = []
+        for item in payload.get("models", []):
+            name = str(item.get("name", ""))
+            if name.startswith("models/"):
+                name = name[len("models/") :]
+            if name:
+                names.append(name)
+        return names
+
+    async def version(self) -> str | None:
+        return "gemini-v1beta"
+
+
+_provider: OllamaProvider | GeminiProvider | None = None
 _model_cache: tuple[float, str] | None = None
 
 
-def get_provider() -> OllamaProvider:
+def get_provider() -> OllamaProvider | GeminiProvider:
     """Trả về provider đang dùng (khởi tạo một lần cho cả tiến trình)."""
     global _provider
     if _provider is None:
-        _provider = OllamaProvider()
+        settings = get_settings()
+        _provider = GeminiProvider() if settings.llm_provider == "gemini" else OllamaProvider()
     return _provider
 
 
@@ -265,7 +417,11 @@ async def resolve_model() -> str:
     now = time.monotonic()
     if _model_cache and now - _model_cache[0] < _MODEL_CACHE_TTL_SECONDS:
         return _model_cache[1]
-    model = settings_repo.get_value("ai_model", settings.ollama_model) or settings.ollama_model
+    if settings.llm_provider == "gemini":
+        configured = settings_repo.get_value("ai_model", "")
+        model = configured if configured and configured.startswith("gemini") else settings.gemini_model
+    else:
+        model = settings_repo.get_value("ai_model", settings.ollama_model) or settings.ollama_model
     _model_cache = (now, model)
     return model
 

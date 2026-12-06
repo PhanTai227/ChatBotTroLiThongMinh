@@ -71,16 +71,28 @@ async def health() -> dict:
     except LLMError:
         ollama_state = "unavailable"
 
-    model = settings_repo.get_value("ai_model", settings.ollama_model) or settings.ollama_model
+    if settings.llm_provider == "gemini":
+        configured_chat = settings_repo.get_value("ai_model", "")
+        model = (
+            configured_chat
+            if configured_chat and configured_chat.startswith("gemini")
+            else settings.gemini_model
+        )
+        configured_embed = settings_repo.get_value("embedding_model", "")
+        embedding_model = (
+            configured_embed
+            if configured_embed and ("gemini" in configured_embed or "embedding-00" in configured_embed)
+            else settings.gemini_embedding_model
+        )
+    else:
+        model = settings_repo.get_value("ai_model", settings.ollama_model) or settings.ollama_model
+        embedding_model = (
+            settings_repo.get_value("embedding_model", settings.embedding_model)
+            or settings.embedding_model
+        )
+
     model_available = ollama_state == "connected" and any(
         name == model or name.startswith(model) for name in models
-    )
-
-    # Model sinh vector (embedding) quyết định tài liệu có qua được 85% hay không:
-    # kiểm tra riêng để giao diện cảnh báo chính xác thay vì để người dùng đoán mò.
-    embedding_model = (
-        settings_repo.get_value("embedding_model", settings.embedding_model)
-        or settings.embedding_model
     )
     embedding_model_available = ollama_state == "connected" and any(
         name == embedding_model or name.startswith(embedding_model) for name in models

@@ -64,6 +64,7 @@ type ProgressPayload = {
 export type HealthInfo = {
   status: string;
   ollama: string;
+  llm_provider?: string;
   model: string;
   model_available: boolean;
   embedding_model: string;
@@ -112,7 +113,8 @@ function Sidebar({
   health: HealthInfo | null;
 }) {
   const visibleItems = role === 'admin' ? [...navItems, { label: 'Quản trị', icon: ShieldCheck }] : navItems;
-  const ollamaOk = health?.ollama === 'connected';
+  const aiOk = health?.ollama === 'connected';
+  const providerLabel = health?.llm_provider === 'gemini' ? 'Gemini API' : 'Ollama';
   return (
     <>
       {open && <button aria-label="Đóng menu" className="fixed inset-0 z-40 bg-ink/40 backdrop-blur-[1px] lg:hidden" onClick={onClose} />}
@@ -138,13 +140,13 @@ function Sidebar({
           ))}
         </nav>
 
-        <div className={`mt-4 rounded-xl border p-3 text-xs ${ollamaOk ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800' : 'border-amber-200 bg-amber-50/90 text-amber-900'}`}>
+        <div className={`mt-4 rounded-xl border p-3 text-xs ${aiOk ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800' : 'border-amber-200 bg-amber-50/90 text-amber-900'}`}>
           <div className="flex items-center gap-2 font-semibold">
-            {ollamaOk ? <Wifi size={14} className="shrink-0 text-emerald-600" /> : <WifiOff size={14} className="shrink-0 text-amber-600" />}
-            <span>{ollamaOk ? 'AI Ollama sẵn sàng' : 'Ollama chưa kết nối'}</span>
+            {aiOk ? <Wifi size={14} className="shrink-0 text-emerald-600" /> : <WifiOff size={14} className="shrink-0 text-amber-600" />}
+            <span>{aiOk ? `AI ${providerLabel} sẵn sàng` : `${providerLabel} chưa kết nối`}</span>
           </div>
           <p className="mt-1 truncate text-[11px] opacity-80">
-            {ollamaOk ? `Model: ${health?.model || 'qwen2.5:3b'}` : 'Bật Ollama local để hỏi đáp AI'}
+            {aiOk ? `Model: ${health?.model || 'qwen2.5:3b'}` : (health?.llm_provider === 'gemini' ? 'Kiểm tra GEMINI_API_KEY trong .env' : 'Bật Ollama local để hỏi đáp AI')}
           </p>
         </div>
       </aside>

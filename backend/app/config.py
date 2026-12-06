@@ -16,7 +16,7 @@ BACKEND_DIR = APP_DIR.parent
 PROJECT_DIR = BACKEND_DIR.parent
 
 VALID_APP_MODES = ("local", "server")
-VALID_LLM_PROVIDERS = ("ollama",)
+VALID_LLM_PROVIDERS = ("ollama", "gemini")
 
 
 def _load_dotenv() -> None:
@@ -73,7 +73,7 @@ def _list_env(key: str, default: tuple[str, ...]) -> tuple[str, ...]:
     raw = os.getenv(key)
     if raw is None or not raw.strip():
         return default
-    return tuple(item.strip() for item in raw.split(",") if item.strip())
+    return tuple(item.strip().rstrip("/") for item in raw.split(",") if item.strip())
 
 
 @dataclass(frozen=True)
@@ -91,6 +91,10 @@ class Settings:
     llm_provider: str = "ollama"
     ollama_host: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen2.5:3b"
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_embedding_model: str = "gemini-embedding-001"
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
     model_keep_alive: str = "10m"
     model_temperature: float = 0.25
     model_top_p: float = 0.9
@@ -106,7 +110,11 @@ class Settings:
     default_admin_password: str = "Admin@123"
     default_max_upload_mb: int = 20
 
-    cors_origins: tuple[str, ...] = ("http://127.0.0.1:5173", "http://localhost:5173")
+    cors_origins: tuple[str, ...] = (
+        "http://127.0.0.1:5173",
+        "http://localhost:5173",
+        "https://chat-bot-tro-li-thong-minh.vercel.app",
+    )
 
     # --- Tài liệu và OCR ---
     # Đường dẫn tesseract.exe; để trống thì tự dò trong các vị trí thông dụng.
@@ -179,9 +187,13 @@ def get_settings() -> Settings:
         database_path=database_path,
         db_timeout_seconds=_float_env("DB_TIMEOUT_SECONDS", 10.0),
         busy_timeout_ms=_int_env("DB_BUSY_TIMEOUT_MS", 5_000),
-        llm_provider=_str_env("LLM_PROVIDER", "ollama"),
+        llm_provider=_str_env("LLM_PROVIDER", "ollama").lower(),
         ollama_host=_str_env("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/"),
         ollama_model=_str_env("OLLAMA_MODEL", "qwen2.5:3b"),
+        gemini_api_key=_str_env("GEMINI_API_KEY", ""),
+        gemini_model=_str_env("GEMINI_MODEL", "gemini-3.5-flash-lite"),
+        gemini_embedding_model=_str_env("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001"),
+        gemini_base_url=_str_env("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta").rstrip("/"),
         model_keep_alive=_str_env("MODEL_KEEP_ALIVE", "10m"),
         model_temperature=_float_env("MODEL_TEMPERATURE", 0.25),
         model_top_p=_float_env("MODEL_TOP_P", 0.9),
@@ -194,7 +206,14 @@ def get_settings() -> Settings:
         default_admin_email=_str_env("DEFAULT_ADMIN_EMAIL", "admin@mindora.local"),
         default_admin_password=_str_env("DEFAULT_ADMIN_PASSWORD", "Admin@123"),
         default_max_upload_mb=_int_env("DEFAULT_MAX_UPLOAD_MB", 20),
-        cors_origins=_list_env("CORS_ORIGINS", ("http://127.0.0.1:5173", "http://localhost:5173")),
+        cors_origins=_list_env(
+            "CORS_ORIGINS",
+            (
+                "http://127.0.0.1:5173",
+                "http://localhost:5173",
+                "https://chat-bot-tro-li-thong-minh.vercel.app",
+            ),
+        ),
         tesseract_cmd=_str_env("TESSERACT_CMD", ""),
         tesseract_lang=_str_env("TESSERACT_LANG", "vie+eng"),
         ocr_dpi=_int_env("OCR_DPI", 200),
