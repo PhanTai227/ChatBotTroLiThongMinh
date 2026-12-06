@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Header, HTTPException, Request, status
 
 from ..deps import get_current_user
+from ..repositories import citations as citations_repo
 from ..repositories import conversations as conversations_repo
 
 router = APIRouter(prefix="/api/conversations", tags=["Hội thoại"])
@@ -27,7 +28,22 @@ async def get_conversation(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy hội thoại."
         )
-    return {**dict(row), "messages": conversations_repo.list_messages(conversation_id)}
+    messages = conversations_repo.list_messages(conversation_id, int(user["id"]))
+    enriched = [
+        {
+            **msg,
+            "citations": (
+                citations_repo.list_for_message(int(msg["id"]))
+                if str(msg.get("role")) == "assistant"
+                else []
+            ),
+        }
+        for msg in messages
+    ]
+    return {
+        **dict(row),
+        "messages": enriched,
+    }
 
 
 @router.delete("/{conversation_id}")
