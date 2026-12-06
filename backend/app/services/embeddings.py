@@ -125,15 +125,84 @@ class OllamaEmbeddingProvider:
             except httpx.HTTPError as exc:
                 raise EmbeddingUnavailable("Không kết nối được máy chủ AI.") from exc
         raise EmbeddingUnavailable("Không kết nối được máy chủ AI.") from last_error
-_provider: OllamaEmbeddingProvider | None = None
+class GeminiEmbeddingProvider:
+    """Sinh vector nhúng 768 chiều qua Google Gemini REST API (batchEmbedContents)."""
+
+    name = "gemini"
+
+    def __init__(self) -> None:
+        settings = get_settings()
+        self._api_key = settings.gemini_api_key
+        self._base_url = settings.gemini_base_url
+        self._dim = settings.embedding_dim
+        self._timeout = httpx.Timeout(settings.llm_timeout_seconds, connect=15.0)
+
+    async def embed(self, texts: list[str], model: str) -> EmbeddingResult:
+        if not texts:
+            return EmbeddingResult(vectors=[], model=model)
+        if not self._api_key:
+            raise EmbeddingUnavailable("Chưa cấu hình GEMINI_API_KEY để sinh vector nhúng.")
+        model_path = model if model.startswith("models/") else f"models/{model}"
+        url = f"{self._base_url}/{model_path}:batchEmbedContents"
+        payload = {
+            "requests": [
+                {
+                    "model": model_path,
+                    "content": {"parts": [{"text": text}]},
+                    "outputDimensionality": self._dim,
+                }
+                for text in texts
+            ]
+        }
+        try:
+            async with httpx.AsyncClient(timeout=self._timeout) as client:
+                response = await client.post(url, params={"key": self._api_key}, json=payload)
+        except httpx.TimeoutException as exc:
+            raise EmbeddingTimeout("Gemini sinh vector quá lâu.") from exc
+        except httpx.HTTPError as exc:
+            raise EmbeddingUnavailable("Không kết nối được tới Gemini Embedding API.") from exc
+
+        if response.status_code == 404:
+            raise EmbeddingModelMissing(f"Gemini không có model embedding {model!r}.")
+        if response.status_code in (401, 403):
+            raise EmbeddingUnavailable("GEMINI_API_KEY không hợp lệ khi sinh vector.")
+        if response.status_code == 429:
+            raise EmbeddingUnavailable("Đã chạm giới hạn lượt gọi Gemini Embedding. Hãy thử lại sau vài giây.")
+        if response.status_code >= 400:
+            raise EmbeddingUnavailable(f"Gemini Embedding API trả về mã lỗi {response.status_code}.")
+
+        try:
+            data = response.json()
+        except ValueError as exc:
+            raise EmbeddingUnavailable("Gemini Embedding API trả về dữ liệu không hợp lệ.") from exc
+
+        raw = data.get("embeddings")
+        if not isinstance(raw, list) or len(raw) != len(texts):
+            raise EmbeddingUnavailable("Gemini trả về số vector không khớp số đoạn văn bản.")
+
+        vectors: list[list[float]] = []
+        for item in raw:
+            values = item.get("values") if isinstance(item, dict) else None
+            if not isinstance(values, list) or not values:
+                raise EmbeddingUnavailable("Gemini trả về vector rỗng hoặc sai định dạng.")
+            if len(values) != self._dim:
+                raise EmbeddingDimensionMismatch(
+                    f"Model trả về {len(values)} chiều nhưng EMBEDDING_DIM đang đặt {self._dim}."
+                )
+            vectors.append(normalize([float(value) for value in values]))
+        return EmbeddingResult(vectors=vectors, model=model)
+
+
+_provider: OllamaEmbeddingProvider | GeminiEmbeddingProvider | None = None
 _model_cache: tuple[float, str] | None = None
 
 
-def get_provider() -> OllamaEmbeddingProvider:
+def get_provider() -> OllamaEmbeddingProvider | GeminiEmbeddingProvider:
     """Trả về provider sinh vector (khởi tạo một lần cho cả tiến trình)."""
     global _provider
     if _provider is None:
-        _provider = OllamaEmbeddingProvider()
+        settings = get_settings()
+        _provider = GeminiEmbeddingProvider() if settings.llm_provider == "gemini" else OllamaEmbeddingProvider()
     return _provider
 
 
@@ -144,7 +213,15 @@ async def resolve_model() -> str:
     now = time.monotonic()
     if _model_cache and now - _model_cache[0] < _MODEL_CACHE_TTL_SECONDS:
         return _model_cache[1]
-    model = settings_repo.get_value("embedding_model", settings.embedding_model) or settings.embedding_model
+    if settings.llm_provider == "gemini":
+        configured = settings_repo.get_value("embedding_model", "")
+        model = (
+            configured
+            if configured and ("gemini" in configured or "embedding-00" in configured)
+            else settings.gemini_embedding_model
+        )
+    else:
+        model = settings_repo.get_value("embedding_model", settings.embedding_model) or settings.embedding_model
     _model_cache = (now, model)
     return model
 

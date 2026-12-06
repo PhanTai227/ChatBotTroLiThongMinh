@@ -146,11 +146,17 @@ export function DocumentsPage({ health }: { health?: HealthInfo | null }) {
       .then((h) => {
         if (h.max_upload_mb) setMaxUploadMb(h.max_upload_mb);
         if (h.ollama !== 'connected') {
-          setEmbeddingWarning('Không kết nối được máy AI (Ollama). Hãy mở Ollama rồi tải lại trang.');
+          setEmbeddingWarning(
+            h.llm_provider === 'gemini'
+              ? 'Không kết nối được Gemini API. Hãy kiểm tra GEMINI_API_KEY trong tệp backend/.env.'
+              : 'Không kết nối được máy AI (Ollama). Hãy mở Ollama rồi tải lại trang.',
+          );
         } else if (!h.embedding_model_available) {
           setEmbeddingWarning(
-            `Máy AI chưa có model embedding '${h.embedding_model}' — tài liệu sẽ kẹt ở 85%. ` +
-            `Hãy mở PowerShell chạy: ollama pull ${h.embedding_model}`,
+            h.llm_provider === 'gemini'
+              ? `Gemini API không hỗ trợ model embedding '${h.embedding_model}'. Hãy kiểm tra GEMINI_EMBEDDING_MODEL trong backend/.env.`
+              : `Máy AI chưa có model embedding '${h.embedding_model}' — tài liệu sẽ kẹt ở 85%. ` +
+                `Hãy mở PowerShell chạy: ollama pull ${h.embedding_model}`,
           );
         } else {
           setEmbeddingWarning('');

@@ -284,7 +284,8 @@ export function AiChatPage({
   const abortRef = useRef<AbortController | null>(null);
 
   const userInitials = getInitials(currentUser.full_name);
-  const ollamaOk = !health || health.ollama === 'connected';
+  const aiOk = !health || health.ollama === 'connected';
+  const providerLabel = health?.llm_provider === 'gemini' ? 'Gemini API' : 'Ollama';
 
   const changeMathFont = (font: MathFontId) => {
     setMathFontState(font);
@@ -536,8 +537,8 @@ export function AiChatPage({
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-sm font-semibold text-ink">Trợ lý học tập AI</h1>
             <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted">
-              <span className={`size-1.5 rounded-full ${ollamaOk ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-              {streaming ? 'Đang trả lời...' : thinking ? 'Đang suy nghĩ...' : ollamaOk ? 'Sẵn sàng hỗ trợ' : 'Ollama chưa kết nối'}
+              <span className={`size-1.5 rounded-full ${aiOk ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+              {streaming ? 'Đang trả lời...' : thinking ? 'Đang suy nghĩ...' : aiOk ? 'Sẵn sàng hỗ trợ' : `${providerLabel} chưa kết nối`}
             </p>
           </div>
           <div className="hidden md:block">

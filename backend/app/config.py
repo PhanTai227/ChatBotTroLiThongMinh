@@ -16,7 +16,7 @@ BACKEND_DIR = APP_DIR.parent
 PROJECT_DIR = BACKEND_DIR.parent
 
 VALID_APP_MODES = ("local", "server")
-VALID_LLM_PROVIDERS = ("ollama",)
+VALID_LLM_PROVIDERS = ("ollama", "gemini")
 
 
 def _load_dotenv() -> None:
@@ -91,6 +91,10 @@ class Settings:
     llm_provider: str = "ollama"
     ollama_host: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen2.5:3b"
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_embedding_model: str = "gemini-embedding-001"
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
     model_keep_alive: str = "10m"
     model_temperature: float = 0.25
     model_top_p: float = 0.9
@@ -179,9 +183,13 @@ def get_settings() -> Settings:
         database_path=database_path,
         db_timeout_seconds=_float_env("DB_TIMEOUT_SECONDS", 10.0),
         busy_timeout_ms=_int_env("DB_BUSY_TIMEOUT_MS", 5_000),
-        llm_provider=_str_env("LLM_PROVIDER", "ollama"),
+        llm_provider=_str_env("LLM_PROVIDER", "ollama").lower(),
         ollama_host=_str_env("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/"),
         ollama_model=_str_env("OLLAMA_MODEL", "qwen2.5:3b"),
+        gemini_api_key=_str_env("GEMINI_API_KEY", ""),
+        gemini_model=_str_env("GEMINI_MODEL", "gemini-3.5-flash-lite"),
+        gemini_embedding_model=_str_env("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001"),
+        gemini_base_url=_str_env("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta").rstrip("/"),
         model_keep_alive=_str_env("MODEL_KEEP_ALIVE", "10m"),
         model_temperature=_float_env("MODEL_TEMPERATURE", 0.25),
         model_top_p=_float_env("MODEL_TOP_P", 0.9),
