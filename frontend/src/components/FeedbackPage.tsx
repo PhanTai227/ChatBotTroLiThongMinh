@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, MessageSquareHeart, Send, Star } from 'lucide-react';
+import { CheckCircle2, Loader2, MessageSquareHeart, Send, Star } from 'lucide-react';
 import { apiRequest } from '../lib/auth';
 
 type FeedbackItem = {
@@ -19,6 +19,14 @@ const categoryLabels: Record<FeedbackItem['category'], string> = {
   other: 'Khác',
 };
 
+const ratingLabels: Record<number, string> = {
+  1: '1/5 — Chưa hài lòng',
+  2: '2/5 — Cần cải thiện',
+  3: '3/5 — Bình thường',
+  4: '4/5 — Hài lòng',
+  5: '5/5 — Rất hài lòng',
+};
+
 const statusLabels: Record<FeedbackItem['status'], { label: string; className: string }> = {
   new: { label: 'Chờ xem', className: 'bg-amber-50 text-amber-700' },
   read: { label: 'Đã xem', className: 'bg-sky-50 text-sky-700' },
@@ -33,7 +41,7 @@ function formatDate(value: string) {
 export function FeedbackPage() {
   const [items, setItems] = useState<FeedbackItem[]>([]);
   const [rating, setRating] = useState(5);
-  const [category, setCategory] = useState<FeedbackItem['category']>('other');
+  const [category, setCategory] = useState<FeedbackItem['category']>('suggestion');
   const [content, setContent] = useState('');
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
@@ -83,48 +91,57 @@ export function FeedbackPage() {
       </section>
 
       <section className="card p-5 sm:p-6">
-        <div className="mb-4 flex items-center gap-2">
+        <div className="mb-5 flex items-center gap-2.5">
           <div className="grid size-9 place-items-center rounded-lg bg-accent-soft text-accent"><MessageSquareHeart size={17} /></div>
-          <div><h2 className="section-title text-ink">Gửi phản hồi mới</h2><p className="mt-0.5 text-xs text-muted">Đánh giá của bạn giúp hệ thống tốt hơn mỗi ngày</p></div>
+          <div>
+            <h2 className="section-title text-ink">Gửi phản hồi mới</h2>
+            <p className="mt-0.5 text-xs text-muted">Đánh giá của bạn giúp hệ thống tốt hơn mỗi ngày</p>
+          </div>
         </div>
 
         <div className="space-y-4">
           <div>
             <span className="field-label">Mức độ hài lòng</span>
-            <div className="mt-1 flex gap-1">
-              {[1, 2, 3, 4, 5].map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-label={`Đánh giá ${value} sao`}
-                  onClick={() => setRating(value)}
-                  className={`rounded-lg p-1.5 transition ${value <= rating ? 'text-amber-500' : 'text-[#c9c3b6] hover:text-amber-400'}`}
-                >
-                  <Star size={26} fill={value <= rating ? 'currentColor' : 'none'} />
-                </button>
-              ))}
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <div className="flex gap-1">
+                {[1, 2, 3, 4, 5].map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-label={`Đánh giá ${value} sao`}
+                    onClick={() => setRating(value)}
+                    className={`rounded-lg p-1.5 transition ${value <= rating ? 'text-amber-500' : 'text-[#c9c3b6] hover:text-amber-400'}`}
+                  >
+                    <Star size={26} fill={value <= rating ? 'currentColor' : 'none'} />
+                  </button>
+                ))}
+              </div>
+              <span className="pill bg-amber-50 text-amber-800">{ratingLabels[rating]}</span>
             </div>
           </div>
 
           <label className="block">
             <span className="field-label">Loại phản hồi</span>
             <select value={category} onChange={(e) => setCategory(e.target.value as FeedbackItem['category'])} className="input mt-1">
-              <option value="other">Khác</option>
-              <option value="bug">Lỗi hệ thống</option>
               <option value="suggestion">Góp ý cải thiện</option>
+              <option value="bug">Lỗi hệ thống</option>
               <option value="praise">Đánh giá tốt</option>
+              <option value="other">Khác</option>
             </select>
           </label>
 
           <label className="block">
-            <span className="field-label">Nội dung</span>
+            <div className="flex items-center justify-between">
+              <span className="field-label mb-0">Nội dung</span>
+              <span className="text-[11px] text-muted">{content.length} / 2000 ký tự</span>
+            </div>
             <textarea
               value={content}
               onChange={(e) => setContent(e.target.value)}
               rows={4}
               maxLength={2000}
               placeholder="Chia sẻ cảm nhận, lỗi bạn gặp hoặc ý tưởng cải thiện..."
-              className="input mt-1 resize-none"
+              className="input mt-1.5 resize-none"
             />
           </label>
 
@@ -134,15 +151,15 @@ export function FeedbackPage() {
           <button
             onClick={() => void submit()}
             disabled={!content.trim() || sending}
-            className="btn btn-primary px-5 py-3 text-sm disabled:cursor-not-allowed disabled:bg-line"
+            className="btn btn-primary px-5 py-3 text-sm disabled:cursor-not-allowed disabled:bg-[#dcd7cb] disabled:text-[#57534e] disabled:opacity-100"
           >
-            <Send size={16} />{sending ? 'Đang gửi...' : 'Gửi phản hồi'}
+            {sending ? <><Loader2 className="animate-spin" size={16} />Đang gửi...</> : <><Send size={16} />Gửi phản hồi</>}
           </button>
         </div>
       </section>
 
       <section className="card p-5 sm:p-6">
-        <h2 className="section-title text-ink">Phản hồi của tôi</h2>
+        <h2 className="section-title text-ink">Phản hồi của tôi ({items.length})</h2>
         <p className="mt-1 text-xs text-muted">Theo dõi trạng thái và trả lời từ quản trị viên.</p>
         <div className="mt-4 space-y-3">
           {loading && <p className="py-6 text-center text-sm text-muted">Đang tải...</p>}

@@ -119,6 +119,7 @@ async def health() -> dict:
         "embedding_model": embedding_model,
         "embedding_model_available": embedding_model_available,
         "database": database,
+        "max_upload_mb": int(settings_repo.get_value("max_upload_mb", "20") or "20"),
         "llm_provider": settings.llm_provider,
         "app_mode": settings.app_mode,
         "issues": issues,
@@ -264,6 +265,13 @@ async def _prepare_turn(
 
     # Không chọn tài liệu là chế độ hỏi tự do nên không truy hồi bất kỳ tài liệu nào.
     context_chunks = await _find_context(owner_id, message, selected_document_ids) if selected_document_ids else []
+    # Nếu câu hỏi nối tiếp quá ngắn trong cùng phạm vi tài liệu mà không tìm thấy đoạn >= ngưỡng,
+    # thử ghép thêm câu hỏi gần nhất của người dùng trong cùng phạm vi để giữ mạch ngữ cảnh.
+    if selected_document_ids and not context_chunks and len(message.split()) <= 8:
+        prior = _history_messages(conversation_id, message, document_scope)
+        last_user = next((m["content"] for m in reversed(prior) if m["role"] == "user"), None)
+        if last_user and last_user != message:
+            context_chunks = await _find_context(owner_id, f"{last_user}\n{message}", selected_document_ids)
     return conversation_id, message, context_chunks, selected_document_ids, document_scope
 
 
