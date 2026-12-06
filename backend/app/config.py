@@ -73,7 +73,7 @@ def _list_env(key: str, default: tuple[str, ...]) -> tuple[str, ...]:
     raw = os.getenv(key)
     if raw is None or not raw.strip():
         return default
-    return tuple(item.strip() for item in raw.split(",") if item.strip())
+    return tuple(item.strip().rstrip("/") for item in raw.split(",") if item.strip())
 
 
 @dataclass(frozen=True)
@@ -110,7 +110,11 @@ class Settings:
     default_admin_password: str = "Admin@123"
     default_max_upload_mb: int = 20
 
-    cors_origins: tuple[str, ...] = ("http://127.0.0.1:5173", "http://localhost:5173")
+    cors_origins: tuple[str, ...] = (
+        "http://127.0.0.1:5173",
+        "http://localhost:5173",
+        "https://chat-bot-tro-li-thong-minh.vercel.app",
+    )
 
     # --- Tài liệu và OCR ---
     # Đường dẫn tesseract.exe; để trống thì tự dò trong các vị trí thông dụng.
@@ -202,7 +206,14 @@ def get_settings() -> Settings:
         default_admin_email=_str_env("DEFAULT_ADMIN_EMAIL", "admin@mindora.local"),
         default_admin_password=_str_env("DEFAULT_ADMIN_PASSWORD", "Admin@123"),
         default_max_upload_mb=_int_env("DEFAULT_MAX_UPLOAD_MB", 20),
-        cors_origins=_list_env("CORS_ORIGINS", ("http://127.0.0.1:5173", "http://localhost:5173")),
+        cors_origins=_list_env(
+            "CORS_ORIGINS",
+            (
+                "http://127.0.0.1:5173",
+                "http://localhost:5173",
+                "https://chat-bot-tro-li-thong-minh.vercel.app",
+            ),
+        ),
         tesseract_cmd=_str_env("TESSERACT_CMD", ""),
         tesseract_lang=_str_env("TESSERACT_LANG", "vie+eng"),
         ocr_dpi=_int_env("OCR_DPI", 200),
